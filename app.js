@@ -251,8 +251,17 @@ function renderDashboard() {
   const dueList = ts.filter(t => t.status !== 'done' && t.due <= weekEnd).sort((a, b) => a.due.localeCompare(b.due));
   $('#dash-due').innerHTML = dueList.length ? dueList.map(miniTask).join('') : '<div class="empty">近期没有到期任务</div>';
 
-  // 最近动态
-  const acts = ts.flatMap(t => (t.logs || []).map(l => ({ ...l, task: t }))).sort((a, b) => b.time.localeCompare(a.time)).slice(0, 12);
+  // 最近动态（每项任务仅显示最新一条动作）
+  const acts = ts
+    .map(t => {
+      const logs = t.logs || [];
+      if (!logs.length) return null;
+      const latest = logs.reduce((a, b) => (b.time > a.time ? b : a));
+      return { ...latest, task: t };
+    })
+    .filter(Boolean)
+    .sort((a, b) => b.time.localeCompare(a.time))
+    .slice(0, 12);
   $('#dash-activity').innerHTML = acts.length ? acts.map(a => `
     <div class="act" data-tid="${a.task.id}">
       <div class="avatar" style="background:${hashColor(a.task.assignee)}">${esc((a.task.assignee || '?')[0])}</div>
