@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>工作管理看板</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <aside class="sidebar">
+    <div class="brand">
+      <div class="brand-logo">W</div>
+      <div>
+        <div class="brand-name">工作管理看板</div>
+        <div class="brand-sub">Work Board</div>
+      </div>
+    </div>
+    <nav class="nav">
+      <button class="nav-item active" data-view="dashboard"><span class="ico">▦</span>总览<span class="nav-badge" id="badge-overdue"></span></button>
+      <button class="nav-item" data-view="calendar"><span class="ico">▤</span>日历计划</button>
+      <button class="nav-item" data-view="tasks"><span class="ico">☰</span>任务跟踪<span class="nav-count" id="count-tasks"></span></button>
+      <button class="nav-item" data-view="gantt"><span class="ico">≡</span>甘特图</button>
+      <button class="nav-item" data-view="projects"><span class="ico">◈</span>项目<span class="nav-count" id="count-projects"></span></button>
+    </nav>
+    <div class="side-section">
+      <div class="side-title">项目 <button class="link-btn" id="side-add-project">＋</button></div>
+      <div id="side-projects"></div>
+    </div>
+    <div class="side-bottom">
+      <div class="sync warn" id="sync-status">● 连接中…</div>
+      <button class="side-tool" id="btn-export">⇩ 导出数据</button>
+      <button class="side-tool" id="btn-import">⇧ 导入数据</button>
+      <button class="side-tool" id="btn-reset">↺ 恢复示例</button>
+      <input type="file" id="import-file" accept=".json" hidden />
+    </div>
+  </aside>
+
+  <main class="main">
+    <header class="topbar">
+      <div>
+        <h1 id="view-title">总览</h1>
+        <div class="subtitle" id="view-sub"></div>
+      </div>
+      <div class="top-actions">
+        <div class="search"><span>⌕</span><input id="search" placeholder="搜索任务、负责人…" /></div>
+        <button class="btn primary" id="btn-new-task">＋ 新建任务</button>
+      </div>
+    </header>
+
+    <!-- 总览 -->
+    <section class="view active" id="view-dashboard">
+      <div class="stats" id="stats"></div>
+      <div class="grid-2">
+        <div class="card">
+          <div class="card-head"><h3>项目进展</h3><button class="link-btn" data-goto="projects">全部项目 →</button></div>
+          <div id="dash-projects"></div>
+        </div>
+        <div class="card">
+          <div class="card-head"><h3>任务状态分布</h3></div>
+          <div id="dash-status" class="status-dist"></div>
+        </div>
+      </div>
+      <div class="grid-3">
+        <div class="card">
+          <div class="card-head"><h3>今日工作</h3><span class="muted" id="today-label"></span></div>
+          <div id="dash-today" class="mini-list"></div>
+        </div>
+        <div class="card">
+          <div class="card-head"><h3>逾期 / 即将到期</h3><span class="muted">7 天内</span></div>
+          <div id="dash-due" class="mini-list"></div>
+        </div>
+        <div class="card">
+          <div class="card-head"><h3>最近进展动态</h3></div>
+          <div id="dash-activity" class="activity"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 日历 -->
+    <section class="view" id="view-calendar">
+      <div class="toolbar">
+        <div class="btn-group">
+          <button class="btn" id="cal-prev">‹</button>
+          <button class="btn" id="cal-today">今天</button>
+          <button class="btn" id="cal-next">›</button>
+        </div>
+        <h2 id="cal-title"></h2>
+        <div class="spacer"></div>
+        <select id="cal-project" class="select"></select>
+      </div>
+      <div class="cal-layout">
+        <div class="calendar card flush">
+          <div class="cal-weekdays"><div>一</div><div>二</div><div>三</div><div>四</div><div>五</div><div class="we">六</div><div class="we">日</div></div>
+          <div id="cal-body"></div>
+        </div>
+        <div class="card day-panel">
+          <div class="card-head"><h3 id="day-title"></h3><button class="btn small primary" id="day-add">＋ 添加</button></div>
+          <div id="day-list" class="mini-list"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 任务 -->
+    <section class="view" id="view-tasks">
+      <div class="toolbar">
+        <div class="seg" id="task-mode">
+          <button class="active" data-mode="board">看板</button>
+          <button data-mode="list">列表</button>
+        </div>
+        <select id="f-project" class="select"></select>
+        <select id="f-status" class="select"></select>
+        <select id="f-priority" class="select">
+          <option value="">全部优先级</option><option value="high">高优先级</option><option value="medium">中优先级</option><option value="low">低优先级</option>
+        </select>
+        <label class="check"><input type="checkbox" id="f-overdue" /> 仅看逾期</label>
+        <div class="spacer"></div>
+        <select id="f-sort" class="select">
+          <option value="due">按截止日期</option><option value="priority">按优先级</option><option value="progress">按进度</option><option value="updated">按最近更新</option>
+        </select>
+        <button class="btn" id="btn-batch">☑ 批量管理</button>
+      </div>
+      <div id="batch-bar" class="batch-bar hidden">
+        <span class="batch-info">已选 <b id="batch-count">0</b> 项</span>
+        <button class="btn small" id="batch-select-all">全选当前</button>
+        <button class="btn small" id="batch-clear">取消选择</button>
+        <div class="spacer"></div>
+        <button class="btn small danger" id="batch-delete" disabled>🗑 批量删除</button>
+        <button class="btn small" id="batch-exit">退出</button>
+      </div>
+      <div id="board" class="board"></div>
+      <div id="list" class="card flush hidden"></div>
+    </section>
+
+    <!-- 甘特图 -->
+    <section class="view" id="view-gantt">
+      <div class="toolbar">
+        <div class="btn-group">
+          <button class="btn" id="g-prev">‹</button>
+          <button class="btn" id="g-today">今天</button>
+          <button class="btn" id="g-next">›</button>
+        </div>
+        <h2 id="g-title"></h2>
+        <div class="spacer"></div>
+        <select id="g-project" class="select"></select>
+      </div>
+      <div class="card flush gantt-wrap" id="gantt"></div>
+    </section>
+
+    <!-- 项目 -->
+    <section class="view" id="view-projects">
+      <div class="toolbar"><div class="spacer"></div><button class="btn" id="btn-new-project">＋ 新建项目</button></div>
+      <div class="project-grid" id="project-grid"></div>
+    </section>
+  </main>
+
+  <!-- 任务弹窗 -->
+  <div class="modal-mask" id="task-modal">
+    <div class="modal wide">
+      <div class="modal-head">
+        <h3 id="task-modal-title">新建任务</h3>
+        <button class="icon-btn" data-close>✕</button>
+      </div>
+      <div class="modal-body task-body">
+        <form id="task-form" class="form">
+          <label class="full">任务名称<input name="title" required placeholder="例如：完成需求评审" /></label>
+          <label>所属项目<select name="projectId"></select></label>
+          <label>负责人<input name="assignee" placeholder="姓名" /></label>
+          <label>状态<select name="status"></select></label>
+          <label>优先级<select name="priority"><option value="high">高</option><option value="medium">中</option><option value="low">低</option></select></label>
+          <label>开始日期<input type="date" name="start" required /></label>
+          <label>截止日期<input type="date" name="due" required /></label>
+          <label class="full">完成进度 <b id="progress-val">0%</b>
+            <input type="range" name="progress" min="0" max="100" step="5" value="0" />
+          </label>
+          <label class="full">任务描述<textarea name="desc" rows="3" placeholder="任务目标、交付物、注意事项…"></textarea></label>
+        </form>
+        <div class="log-panel" id="log-panel">
+          <h4>进展跟踪记录</h4>
+          <div class="log-input">
+            <textarea id="log-text" rows="2" placeholder="记录今天的进展、问题或下一步计划…"></textarea>
+            <button class="btn small primary" id="log-add" type="button">添加记录</button>
+          </div>
+          <div id="log-list" class="timeline"></div>
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button class="btn danger" id="task-delete">删除任务</button>
+        <div class="spacer"></div>
+        <button class="btn" data-close>取消</button>
+        <button class="btn primary" id="task-save">保存</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 项目弹窗 -->
+  <div class="modal-mask" id="project-modal">
+    <div class="modal">
+      <div class="modal-head">
+        <h3 id="project-modal-title">新建项目</h3>
+        <button class="icon-btn" data-close>✕</button>
+      </div>
+      <div class="modal-body">
+        <form id="project-form" class="form">
+          <label class="full">项目名称<input name="name" required placeholder="例如：官网改版" /></label>
+          <label class="full">项目颜色<div class="swatches" id="swatches"></div></label>
+          <label class="full">项目说明<textarea name="desc" rows="3"></textarea></label>
+        </form>
+      </div>
+      <div class="modal-foot">
+        <button class="btn danger" id="project-delete">删除项目</button>
+        <div class="spacer"></div>
+        <button class="btn" data-close>取消</button>
+        <button class="btn primary" id="project-save">保存</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast"></div>
+  <script src="app.js"></script>
+</body>
+</html>
