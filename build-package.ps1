@@ -12,7 +12,7 @@ $zipPath = Join-Path $outRoot '工作管理看板-一键安装包.zip'
 New-Item -ItemType Directory -Path $appDir -Force | Out-Null
 
 # 仅复制程序文件（不带个人 data.json 与 backups）
-$files = @('index.html', 'styles.css', 'app.js', 'serve.js', 'serve.ps1', '启动看板.bat')
+$files = @('index.html', 'styles.css', 'app.js', 'xlsx-lite.js', 'export-png.js', 'serve.js', 'serve.ps1', '启动看板.bat')
 foreach ($f in $files) {
   Copy-Item (Join-Path $src $f) (Join-Path $appDir $f) -Force
 }
@@ -38,7 +38,7 @@ set /p DELDATA=是否同时删除本地保存的看板数据 data.json 及备份
 powershell -NoProfile -ExecutionPolicy Bypass -Command "$desk=[Environment]::GetFolderPath('Desktop'); Remove-Item (Join-Path $desk '工作管理看板.lnk') -Force -ErrorAction SilentlyContinue; $sm=Join-Path ([Environment]::GetFolderPath('Programs')) '工作管理看板'; Remove-Item $sm -Recurse -Force -ErrorAction SilentlyContinue"
 
 set "APP=%~dp0"
-for %%F in (index.html styles.css app.js serve.js serve.ps1 启动看板.bat) do (
+for %%F in (index.html styles.css app.js xlsx-lite.js export-png.js serve.js serve.ps1 启动看板.bat) do (
   del /f /q "%APP%%%F" 2>nul
 )
 
@@ -80,7 +80,7 @@ if not exist "%SRC%\index.html" (
 
 echo [1/4] 正在复制程序文件到：%DEST%
 if not exist "%DEST%" mkdir "%DEST%"
-for %%F in (index.html styles.css app.js serve.js serve.ps1 启动看板.bat 卸载看板.bat) do (
+for %%F in (index.html styles.css app.js xlsx-lite.js export-png.js serve.js serve.ps1 启动看板.bat 卸载看板.bat) do (
   copy /y "%SRC%\%%F" "%DEST%\%%F" >nul
 )
 echo       完成（如已有本地数据，已自动保留，不会覆盖）

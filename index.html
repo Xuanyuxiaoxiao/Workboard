@@ -87,6 +87,7 @@
         <h2 id="cal-title"></h2>
         <div class="spacer"></div>
         <select id="cal-project" class="select"></select>
+        <button class="btn" id="btn-cal-export">🖼 导出 PNG</button>
       </div>
       <div class="cal-layout">
         <div class="calendar card flush">
@@ -117,6 +118,7 @@
         <select id="f-sort" class="select">
           <option value="due">按截止日期</option><option value="priority">按优先级</option><option value="progress">按进度</option><option value="updated">按最近更新</option>
         </select>
+        <button class="btn" id="btn-batch-import">📥 批量导入</button>
         <button class="btn" id="btn-batch">☑ 批量管理</button>
       </div>
       <div id="batch-bar" class="batch-bar hidden">
@@ -142,13 +144,14 @@
         <h2 id="g-title"></h2>
         <div class="spacer"></div>
         <select id="g-project" class="select"></select>
+        <button class="btn" id="btn-gantt-export">🖼 导出 PNG</button>
       </div>
       <div class="card flush gantt-wrap" id="gantt"></div>
     </section>
 
     <!-- 项目 -->
     <section class="view" id="view-projects">
-      <div class="toolbar"><div class="spacer"></div><button class="btn" id="btn-new-project">＋ 新建项目</button></div>
+      <div class="toolbar"><div class="spacer"></div><button class="btn" id="btn-proj-import">📥 批量导入</button><button class="btn primary" id="btn-new-project">＋ 新建项目</button></div>
       <div class="project-grid" id="project-grid"></div>
     </section>
   </main>
@@ -215,7 +218,53 @@
     </div>
   </div>
 
+  <!-- 批量导入弹窗 -->
+  <div class="modal-mask" id="import-modal">
+    <div class="modal wide">
+      <div class="modal-head">
+        <h3>批量导入任务 / 项目</h3>
+        <button class="icon-btn" data-close>✕</button>
+      </div>
+      <div class="modal-body import-body">
+        <div class="imp-step">
+          <div class="imp-step-head">
+            <span class="imp-num">1</span>
+            <div>
+              <b>下载配套 Excel 模板</b>
+              <div class="muted">模板包含「任务导入」和「项目导入」两个工作表；填写不存在的项目名时会自动创建新项目。</div>
+            </div>
+            <button class="btn primary small" id="btn-dl-template" type="button">⬇ 下载 Excel 模板</button>
+          </div>
+        </div>
+        <div class="imp-step">
+          <div class="imp-step-head">
+            <span class="imp-num">2</span>
+            <div>
+              <b>上传填好的 Excel 文件</b>
+              <div class="muted">支持 .xlsx 和 .csv 格式，上传后可先预览校验再确认导入。</div>
+            </div>
+          </div>
+          <div class="imp-drop" id="import-drop">
+            <div class="imp-drop-ico">📄</div>
+            <div>点击选择文件，或将 <b>.xlsx / .csv</b> 文件拖放到此处</div>
+            <div class="muted" id="import-filename">未选择文件</div>
+            <input type="file" id="excel-file" accept=".xlsx,.csv" hidden />
+          </div>
+        </div>
+        <div id="import-preview" class="imp-preview hidden"></div>
+      </div>
+      <div class="modal-foot">
+        <span class="muted" id="import-summary"></span>
+        <div class="spacer"></div>
+        <button class="btn" data-close>取消</button>
+        <button class="btn primary" id="import-confirm" disabled>确认导入</button>
+      </div>
+    </div>
+  </div>
+
   <div id="toast" class="toast"></div>
+  <script src="xlsx-lite.js"></script>
+  <script src="export-png.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

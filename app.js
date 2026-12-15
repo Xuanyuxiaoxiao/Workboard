@@ -816,5 +816,319 @@ $('#btn-reset').onclick = () => {
 };
 
 $('#sync-status').onclick = () => { if (fileMode) pushToFile(); else toast('请双击「启动看板.bat」打开看板，数据才会保存到本地文件'); };
+
+/* ---------- 批量导入任务 / 项目（Excel / CSV） ---------- */
+let pendingImport = null;
+
+function openImportModal() {
+  pendingImport = null;
+  $('#excel-file').value = '';
+  $('#import-filename').textContent = '未选择文件';
+  $('#import-preview').classList.add('hidden');
+  $('#import-preview').innerHTML = '';
+  $('#import-summary').textContent = '';
+  $('#import-confirm').disabled = true;
+  $('#import-modal').classList.add('open');
+}
+
+function downloadExcelTemplate() {
+  const T = today();
+  const sampleProj = state.projects[0]?.name || '新产品上线';
+  const sheets = [
+    {
+      name: '任务导入',
+      hintRow: 1,
+      cols: [24, 16, 12, 10, 12, 14, 14, 12, 34],
+      rows: [
+        ['任务名称*', '所属项目', '状态', '优先级', '负责人', '开始日期', '截止日期', '进度(%)', '任务描述'],
+        ['【填写说明】本行自动跳过', '填新项目名会自动创建', '未开始/进行中/受阻/待验收/已完成', '高/中/低', '可留空', 'YYYY-MM-DD', 'YYYY-MM-DD', '0-100', '选填，可直接覆盖下方示例行'],
+        ['需求评审与排期', sampleProj, '进行中', '高', '张伟', T, addDays(T, 4), 40, '完成核心功能需求评审'],
+        ['UI 界面设计', sampleProj, '未开始', '中', '李娜', addDays(T, 2), addDays(T, 8), 0, '输出主要页面高保真设计稿'],
+        ['客户验收准备', '新拓展项目', '未开始', '低', '王强', addDays(T, 6), addDays(T, 12), 0, '演示环境与验收清单（示例会自动创建「新拓展项目」）'],
+      ],
+    },
+    {
+      name: '项目导入',
+      hintRow: 1,
+      cols: [20, 42, 18],
+      rows: [
+        ['项目名称*', '项目说明', '项目颜色(可选)'],
+        ['【填写说明】本行自动跳过', '选填，项目目标或简介', '十六进制色值如 #3b82f6，留空自动分配'],
+        ['Q1 重点专项', '第一季度核心业务推进与交付', '#6366f1'],
+      ],
+    },
+  ];
+  const blob = XlsxLite.createXlsxBlob(sheets);
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = '工作管理看板-批量导入模板.xlsx';
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  toast('Excel 模板已下载');
+}
+
+function parseImportDate(raw, fallback) {
+  const s = String(raw ?? '').trim();
+  if (!s) return fallback;
+  if (/^\d+(\.\d+)?$/.test(s)) {
+    const n = Number(s);
+    if (n > 20000 && n < 80000) return XlsxLite.excelSerialToDate(n) || fallback;
+  }
+  const m = /^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})/.exec(s);
+  if (m) return `${m[1]}-${pad(m[2])}-${pad(m[3])}`;
+  return fallback;
+}
+function parseStatus(raw) {
+  const s = String(raw ?? '').trim().toLowerCase();
+  const map = { '未开始': 'todo', '进行中': 'doing', '受阻': 'blocked', '待验收': 'review', '已完成': 'done', todo: 'todo', doing: 'doing', blocked: 'blocked', review: 'review', done: 'done' };
+  return map[s] || 'todo';
+}
+function parsePriority(raw) {
+  const s = String(raw ?? '').trim().toLowerCase();
+  if (s.includes('高') || s === 'high') return 'high';
+  if (s.includes('低') || s === 'low') return 'low';
+  return 'medium';
+}
+function isHintRow(row) {
+  const first = String(row[0] ?? '').trim();
+  return !first || first.startsWith('【填写说明】') || first.startsWith('填写说明');
+}
+function findCol(headers, candidates) {
+  return headers.findIndex(h => candidates.some(c => h.includes(c)));
+}
+
+async function handleExcelUpload(file) {
+  if (!file) return;
+  $('#import-filename').textContent = `${file.name} (${(file.size / 1024).toFixed(1)} KB)`;
+  try {
+    const lower = file.name.toLowerCase();
+    let sheets;
+    if (lower.endsWith('.csv')) {
+      const text = await file.text();
+      sheets = XlsxLite.parseCsv(text);
+    } else if (lower.endsWith('.xlsx')) {
+      const buf = await file.arrayBuffer();
+      sheets = await XlsxLite.parseXlsx(buf);
+    } else {
+      throw new Error('请上传 .xlsx 或 .csv 格式的文件');
+    }
+
+    const existingProjByName = new Map(state.projects.map(p => [p.name.trim(), p]));
+    const newProjects = [];
+    const newProjByName = new Map();
+    const newTasks = [];
+    const warnings = [];
+    let colorIdx = state.projects.length;
+    const T = today();
+
+    const ensureProject = (name, desc = '', color = '') => {
+      const clean = String(name ?? '').trim();
+      if (!clean) return state.projects[0]?.id || (newProjects[0]?.id) || ensureProject('默认项目');
+      if (existingProjByName.has(clean)) return existingProjByName.get(clean).id;
+      if (newProjByName.has(clean)) return newProjByName.get(clean).id;
+      const validColor = /^#[0-9a-f]{6}$/i.test(String(color).trim()) ? String(color).trim() : COLORS[(colorIdx++) % COLORS.length];
+      const proj = { id: uid(), name: clean, desc: String(desc ?? '').trim(), color: validColor };
+      newProjects.push(proj);
+      newProjByName.set(clean, proj);
+      return proj.id;
+    };
+
+    // 先处理项目表，再处理任务表
+    const projectSheets = [], taskSheets = [];
+    for (const sh of sheets) {
+      if (!sh.rows.length) continue;
+      const h = sh.rows[0].map(x => String(x ?? '').trim());
+      if (sh.name.includes('项目') || (findCol(h, ['项目名称']) >= 0 && findCol(h, ['任务名称', '任务']) < 0)) {
+        projectSheets.push(sh);
+      } else if (findCol(h, ['任务名称', '任务', '标题', 'title']) >= 0) {
+        taskSheets.push(sh);
+      }
+    }
+
+    for (const sh of projectSheets) {
+      const h = sh.rows[0].map(x => String(x ?? '').trim());
+      const iName = findCol(h, ['项目名称', '名称', 'name']);
+      const iDesc = findCol(h, ['说明', '描述', 'desc']);
+      const iColor = findCol(h, ['颜色', 'color']);
+      if (iName < 0) continue;
+      for (let r = 1; r < sh.rows.length; r++) {
+        const row = sh.rows[r];
+        if (isHintRow(row)) continue;
+        const name = (row[iName] || '').trim();
+        if (!name) continue;
+        if (existingProjByName.has(name) || newProjByName.has(name)) {
+          warnings.push(`项目「${name}」已存在，已跳过重复创建`);
+          continue;
+        }
+        ensureProject(name, iDesc >= 0 ? row[iDesc] : '', iColor >= 0 ? row[iColor] : '');
+      }
+    }
+
+    for (const sh of taskSheets) {
+      const h = sh.rows[0].map(x => String(x ?? '').trim());
+      const iTitle = findCol(h, ['任务名称', '任务', '标题', 'title']);
+      const iProj = findCol(h, ['所属项目', '项目', 'project']);
+      const iStatus = findCol(h, ['状态', 'status']);
+      const iPrio = findCol(h, ['优先级', 'priority']);
+      const iAssignee = findCol(h, ['负责人', '执行人', 'assignee']);
+      const iStart = findCol(h, ['开始', 'start']);
+      const iDue = findCol(h, ['截止', '结束', 'due']);
+      const iProg = findCol(h, ['进度', 'progress']);
+      const iDesc = findCol(h, ['描述', '说明', '备注', 'desc']);
+      for (let r = 1; r < sh.rows.length; r++) {
+        const row = sh.rows[r];
+        if (isHintRow(row)) continue;
+        const title = (row[iTitle] || '').trim();
+        if (!title) continue;
+        const projName = iProj >= 0 ? (row[iProj] || '').trim() : '';
+        const projectId = ensureProject(projName);
+        let status = iStatus >= 0 ? parseStatus(row[iStatus]) : 'todo';
+        const priority = iPrio >= 0 ? parsePriority(row[iPrio]) : 'medium';
+        const assignee = iAssignee >= 0 ? (row[iAssignee] || '').trim() : '';
+        const start = iStart >= 0 ? parseImportDate(row[iStart], T) : T;
+        let due = iDue >= 0 ? parseImportDate(row[iDue], addDays(start, 3)) : addDays(start, 3);
+        if (due < start) {
+          warnings.push(`任务「${title}」截止日期早于开始日期，已自动调整为与开始日期相同`);
+          due = start;
+        }
+        let progress = 0;
+        if (iProg >= 0 && row[iProg] !== '') {
+          const num = parseFloat(String(row[iProg]).replace('%', ''));
+          if (!Number.isNaN(num)) progress = Math.max(0, Math.min(100, Math.round(num)));
+        }
+        if (status === 'done') progress = 100;
+        else if (progress === 100 && (status === 'todo' || status === 'doing')) status = 'done';
+        else if (progress > 0 && status === 'todo') status = 'doing';
+        const desc = iDesc >= 0 ? (row[iDesc] || '').trim() : '';
+        const projObj = existingProjByName.get(projName) || newProjByName.get(projName) || state.projects.find(p => p.id === projectId) || newProjects.find(p => p.id === projectId);
+        newTasks.push({
+          id: uid(), title, projectId, projectName: projObj?.name || '默认项目',
+          status, priority, assignee, start, due, progress, desc,
+          logs: [{ id: uid(), time: new Date().toISOString(), text: '批量导入创建', type: 'system' }],
+          createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
+        });
+      }
+    }
+
+    if (!newProjects.length && !newTasks.length) {
+      throw new Error('未识别到可导入的项目或任务，请确认已按模板表头填写数据');
+    }
+
+    pendingImport = { newProjects, newTasks, warnings };
+    renderImportPreview();
+  } catch (err) {
+    pendingImport = null;
+    $('#import-confirm').disabled = true;
+    $('#import-summary').textContent = '';
+    $('#import-preview').classList.remove('hidden');
+    $('#import-preview').innerHTML = `<div class="imp-warn">解析失败：${esc(err.message || '文件格式不正确')}</div>`;
+  }
+}
+
+function renderImportPreview() {
+  if (!pendingImport) return;
+  const { newProjects, newTasks, warnings } = pendingImport;
+  const parts = [];
+  if (newProjects.length) parts.push(`新建 <b>${newProjects.length}</b> 个项目`);
+  if (newTasks.length) parts.push(`导入 <b>${newTasks.length}</b> 条任务`);
+  let html = `<div class="imp-stat">解析成功：将 ${parts.join('，')}</div>`;
+  if (newProjects.length) {
+    html += `<div class="imp-stat"><span class="muted">新建项目：</span>${newProjects.map(p => `<span class="tag" style="background:${p.color}1a;color:${p.color}">${esc(p.name)}</span>`).join('')}</div>`;
+  }
+  if (warnings.length) {
+    html += `<div class="imp-warn">${warnings.slice(0, 5).map(w => `• ${esc(w)}`).join('<br>')}${warnings.length > 5 ? `<br>… 另有 ${warnings.length - 5} 条提示` : ''}</div>`;
+  }
+  if (newTasks.length) {
+    const show = newTasks.slice(0, 20);
+    html += `<div class="imp-table-wrap"><table><thead><tr><th>任务名称</th><th>所属项目</th><th>状态</th><th>优先级</th><th>负责人</th><th>日期</th><th>进度</th></tr></thead><tbody>` +
+      show.map(t => `<tr><td>${esc(t.title)}</td><td>${esc(t.projectName)}</td><td>${STATUS[t.status].label}</td><td>${PRIORITY[t.priority].label}</td><td>${esc(t.assignee || '—')}</td><td>${t.start} ~ ${t.due}</td><td>${t.progress}%</td></tr>`).join('') +
+      `</tbody></table></div>`;
+    if (newTasks.length > 20) html += `<div class="muted">仅预览前 20 条，共 ${newTasks.length} 条任务</div>`;
+  }
+  $('#import-preview').innerHTML = html;
+  $('#import-preview').classList.remove('hidden');
+  $('#import-summary').textContent = `共 ${newProjects.length} 个新项目，${newTasks.length} 条任务`;
+  $('#import-confirm').disabled = false;
+}
+
+function confirmBatchImport() {
+  if (!pendingImport) return;
+  const { newProjects, newTasks } = pendingImport;
+  state.projects.push(...newProjects);
+  newTasks.forEach(({ projectName, ...task }) => state.tasks.push(task));
+  save();
+  closeModals();
+  render();
+  const msg = [newProjects.length && `${newProjects.length} 个项目`, newTasks.length && `${newTasks.length} 条任务`].filter(Boolean).join('和');
+  toast(`已成功导入 ${msg}`);
+  pendingImport = null;
+}
+
+$('#btn-batch-import').onclick = openImportModal;
+$('#btn-proj-import').onclick = openImportModal;
+$('#btn-dl-template').onclick = downloadExcelTemplate;
+$('#import-confirm').onclick = confirmBatchImport;
+$('#import-drop').onclick = () => $('#excel-file').click();
+$('#excel-file').onchange = e => { if (e.target.files[0]) handleExcelUpload(e.target.files[0]); };
+$('#import-drop').addEventListener('dragover', e => { e.preventDefault(); $('#import-drop').classList.add('drag-over'); });
+$('#import-drop').addEventListener('dragleave', () => $('#import-drop').classList.remove('drag-over'));
+$('#import-drop').addEventListener('drop', e => {
+  e.preventDefault();
+  $('#import-drop').classList.remove('drag-over');
+  if (e.dataTransfer.files[0]) handleExcelUpload(e.dataTransfer.files[0]);
+});
+
+/* ---------- 导出日历计划 / 甘特图为 PNG ---------- */
+$('#btn-cal-export').onclick = async () => {
+  try {
+    const pf = $('#cal-project').value;
+    const tasks = state.tasks.filter(t => (!pf || t.projectId === pf) && matchSearch(t));
+    const projName = pf ? projectOf(pf).name : '全部项目';
+    await ExportPng.exportCalendarPng({
+      year: calMonth.getFullYear(),
+      month: calMonth.getMonth(),
+      tasks,
+      projectFilterName: projName,
+      projects: pf ? state.projects.filter(p => p.id === pf) : state.projects,
+      todayStr: today(),
+      helpers: { projectOf, isOverdue, taskProgress, addDays, diffDays, parse, fmt },
+    });
+    toast('日历计划 PNG 已导出');
+  } catch (e) {
+    toast('导出失败：' + e.message);
+  }
+};
+
+$('#btn-gantt-export').onclick = async () => {
+  try {
+    const pf = $('#g-project').value;
+    const projs = state.projects.filter(p => !pf || p.id === pf);
+    const groups = projs.map(p => ({
+      p,
+      ts: state.tasks.filter(t => t.projectId === p.id && matchSearch(t)).sort((a, b) => a.start.localeCompare(b.start)),
+      stats: projectStats(p.id),
+    }));
+    const orphan = state.tasks.filter(t => !state.projects.some(p => p.id === t.projectId) && matchSearch(t)).sort((a, b) => a.start.localeCompare(b.start));
+    if (!pf && orphan.length) groups.push({ p: projectOf(''), ts: orphan, stats: projectStats('') });
+    if (!groups.some(g => g.ts.length)) { toast('当前没有可导出的甘特图任务'); return; }
+    await ExportPng.exportGanttPng({
+      gStart,
+      gDays: G_DAYS,
+      groups,
+      projectFilterName: pf ? projectOf(pf).name : '全部项目',
+      todayStr: today(),
+      STATUS,
+      PRIORITY,
+      helpers: { isOverdue, taskProgress, addDays, diffDays, parse, md },
+    });
+    toast('甘特图 PNG 已导出');
+  } catch (e) {
+    toast('导出失败：' + e.message);
+  }
+};
+
 switchView('dashboard');
 initStorage();
