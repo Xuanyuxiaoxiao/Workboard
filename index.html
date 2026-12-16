@@ -30,7 +30,7 @@
       <div class="sync warn" id="sync-status">● 连接中…</div>
       <button class="side-tool" id="btn-export">⇩ 导出数据</button>
       <button class="side-tool" id="btn-import">⇧ 导入数据</button>
-      <button class="side-tool" id="btn-reset">↺ 恢复示例</button>
+      <button class="side-tool" id="btn-settings">⚙ 设置</button>
       <input type="file" id="import-file" accept=".json" hidden />
     </div>
   </aside>
@@ -258,6 +258,87 @@
         <div class="spacer"></div>
         <button class="btn" data-close>取消</button>
         <button class="btn primary" id="import-confirm" disabled>确认导入</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 设置弹窗 -->
+  <div class="modal-mask" id="settings-modal">
+    <div class="modal wide">
+      <div class="modal-head">
+        <h3>⚙ 设置</h3>
+        <button class="icon-btn" data-close>✕</button>
+      </div>
+      <div class="modal-body settings-body">
+        <!-- 1. 切换主题 -->
+        <div class="set-sec">
+          <div class="set-sec-head">
+            <h4>🎨 外观主题</h4>
+            <span class="muted">切换界面色调，自动记住你的偏好</span>
+          </div>
+          <div class="theme-grid" id="theme-picker">
+            <button type="button" class="theme-opt" data-theme="light">
+              <span class="theme-swatch light"><i></i><i></i></span>
+              <div><b>亮色调</b><div class="muted">清爽明亮，适合白天办公</div></div>
+            </button>
+            <button type="button" class="theme-opt" data-theme="dark">
+              <span class="theme-swatch dark"><i></i><i></i></span>
+              <div><b>暗色调</b><div class="muted">深邃护眼，适合夜间使用</div></div>
+            </button>
+          </div>
+        </div>
+
+        <!-- 2. 问题反馈 -->
+        <div class="set-sec">
+          <div class="set-sec-head">
+            <h4>📝 问题反馈</h4>
+            <span class="muted">提交后自动追加写入本地 <code>问题反馈记录.xlsx</code> 的新行中</span>
+          </div>
+          <form id="feedback-form" class="form">
+            <label>问题类型
+              <select name="type">
+                <option value="功能建议">功能建议</option>
+                <option value="界面优化">界面优化</option>
+                <option value="Bug 反馈">Bug 反馈</option>
+                <option value="其他">其他</option>
+              </select>
+            </label>
+            <label>涉及页面
+              <select name="page">
+                <option value="总览">总览</option>
+                <option value="日历计划">日历计划</option>
+                <option value="任务跟踪">任务跟踪</option>
+                <option value="甘特图">甘特图</option>
+                <option value="项目">项目</option>
+                <option value="通用 / 其他">通用 / 其他</option>
+              </select>
+            </label>
+            <label class="full">问题标题<input name="title" required placeholder="简短概括遇到的问题或改进想法" /></label>
+            <label class="full">详细描述<textarea name="desc" rows="3" placeholder="可描述复现步骤、期望效果或补充说明…"></textarea></label>
+            <div class="full fb-actions">
+              <span class="muted" id="fb-file-info">尚未加载反馈记录</span>
+              <div class="spacer"></div>
+              <button type="button" class="btn small hidden" id="btn-fb-download">⬇ 下载 Excel 记录</button>
+              <button type="submit" class="btn small primary" id="btn-fb-submit">提交并写入 Excel</button>
+            </div>
+          </form>
+          <div id="fb-recent" class="fb-recent hidden"></div>
+        </div>
+
+        <!-- 3. 数据维护 -->
+        <div class="set-sec danger-sec">
+          <div class="set-sec-head">
+            <div>
+              <h4>↺ 恢复示例数据</h4>
+              <div class="muted">用内置的示例项目和任务覆盖当前看板数据（建议先在侧栏导出备份）</div>
+            </div>
+            <button type="button" class="btn danger small" id="btn-reset">恢复示例</button>
+          </div>
+        </div>
+      </div>
+      <div class="modal-foot">
+        <div class="spacer"></div>
+        <button class="btn primary" data-close>完成</button>
       </div>
     </div>
   </div>

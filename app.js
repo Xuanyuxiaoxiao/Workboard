@@ -812,7 +812,7 @@ $('#import-file').onchange = e => {
 };
 $('#btn-reset').onclick = () => {
   if (!confirm('恢复示例数据会覆盖当前所有数据，确定继续吗？')) return;
-  state = seed(); save(); render(); toast('已恢复示例数据');
+  state = seed(); save(); closeModals(); render(); toast('已恢复示例数据');
 };
 
 $('#sync-status').onclick = () => { if (fileMode) pushToFile(); else toast('请双击「启动看板.bat」打开看板，数据才会保存到本地文件'); };
@@ -1127,6 +1127,147 @@ $('#btn-gantt-export').onclick = async () => {
     toast('甘特图 PNG 已导出');
   } catch (e) {
     toast('导出失败：' + e.message);
+  }
+};
+
+/* ---------- 设置：主题切换 & 问题反馈 ---------- */
+const THEME_KEY = 'workboard.theme';
+const FB_LOCAL_KEY = 'workboard.feedback.v1';
+
+function applyTheme(theme) {
+  const t = theme === 'dark' ? 'dark' : 'light';
+  document.documentElement.dataset.theme = t;
+  try { localStorage.setItem(THEME_KEY, t); } catch (e) {}
+  $$('#theme-picker .theme-opt').forEach(b => b.classList.toggle('active', b.dataset.theme === t));
+}
+applyTheme(localStorage.getItem(THEME_KEY) || 'light');
+
+function renderFeedbackList(items, filePath) {
+  const info = $('#fb-file-info');
+  const dlBtn = $('#btn-fb-download');
+  const box = $('#fb-recent');
+  if (items.length) {
+    info.textContent = filePath ? `已记录 ${items.length} 条 · 保存位置：${filePath}` : `已记录 ${items.length} 条（本地浏览器模式）`;
+    dlBtn.classList.remove('hidden');
+    const recent = [...items].reverse().slice(0, 5);
+    box.innerHTML = recent.map(it => `
+      <div class="fb-row">
+        <span class="fb-id">${esc(it.id)}</span>
+        <span class="tag" style="background:var(--primary-soft);color:var(--primary)">${esc(it.type)}</span>
+        <span class="fb-t" title="${esc(it.desc || it.title)}">${esc(it.title)}</span>
+        <span class="muted">${esc((it.time || '').slice(5, 16))}</span>
+      </div>`).join('');
+    box.classList.remove('hidden');
+  } else {
+    info.textContent = filePath ? `暂无记录，首次提交将自动创建：${filePath}` : '暂无记录，提交后将生成 问题反馈记录.xlsx';
+    dlBtn.classList.add('hidden');
+    box.classList.add('hidden');
+    box.innerHTML = '';
+  }
+}
+
+function loadLocalFeedback() {
+  try { const a = JSON.parse(localStorage.getItem(FB_LOCAL_KEY)); return Array.isArray(a) ? a : []; } catch { return []; }
+}
+
+function exportLocalFeedbackXlsx(items) {
+  const sheets = [{
+    name: '问题反馈记录',
+    cols: [12, 20, 14, 14, 28, 48, 12],
+    rows: [
+      ['编号', '提交时间', '问题类型', '涉及页面', '问题标题', '详细描述', '处理状态'],
+      ...items.map(it => [it.id, it.time, it.type, it.page, it.title, it.desc, it.status || '待处理']),
+    ],
+  }];
+  const blob = XlsxLite.createXlsxBlob(sheets);
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = '问题反馈记录.xlsx';
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+async function refreshFeedbackList() {
+  if (location.protocol === 'file:') {
+    return renderFeedbackList(loadLocalFeedback(), '');
+  }
+  try {
+    const r = await fetch('/api/feedback', { cache: 'no-store' });
+    if (!r.ok) throw new Error();
+    const d = await r.json();
+    renderFeedbackList(d.items || [], d.path || '问题反馈记录.xlsx');
+  } catch {
+    renderFeedbackList(loadLocalFeedback(), '');
+  }
+}
+
+function openSettingsModal() {
+  applyTheme(document.documentElement.dataset.theme || 'light');
+  // 默认把当前所在页面预选进反馈表单的“涉及页面”
+  const pageMap = { dashboard: '总览', calendar: '日历计划', tasks: '任务跟踪', gantt: '甘特图', projects: '项目' };
+  const form = $('#feedback-form');
+  if (pageMap[currentView]) form.elements.page.value = pageMap[currentView];
+  $('#settings-modal').classList.add('open');
+  refreshFeedbackList();
+}
+
+$('#btn-settings').onclick = openSettingsModal;
+$('#theme-picker').addEventListener('click', e => {
+  const b = e.target.closest('.theme-opt');
+  if (!b) return;
+  applyTheme(b.dataset.theme);
+  toast(b.dataset.theme === 'dark' ? '已切换为暗色调' : '已切换为亮色调');
+});
+
+$('#feedback-form').addEventListener('submit', async e => {
+  e.preventDefault();
+  const form = e.target;
+  const payload = {
+    type: form.elements.type.value,
+    page: form.elements.page.value,
+    title: form.elements.title.value.trim(),
+    desc: form.elements.desc.value.trim(),
+  };
+  if (!payload.title) { toast('请填写问题标题'); return; }
+  const btn = $('#btn-fb-submit');
+  btn.disabled = true;
+  try {
+    if (location.protocol !== 'file:') {
+      const r = await fetch('/api/feedback', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      const d = await r.json();
+      if (!r.ok || !d.ok) throw new Error(d.error || '提交失败');
+      form.elements.title.value = '';
+      form.elements.desc.value = '';
+      await refreshFeedbackList();
+      toast(`已写入 问题反馈记录.xlsx（第 ${d.total} 条）`);
+    } else {
+      const items = loadLocalFeedback();
+      const now = new Date();
+      const tStr = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())} ${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}`;
+      items.push({ id: 'FB-' + String(items.length + 1).padStart(3, '0'), time: tStr, ...payload, status: '待处理' });
+      localStorage.setItem(FB_LOCAL_KEY, JSON.stringify(items));
+      exportLocalFeedbackXlsx(items);
+      form.elements.title.value = '';
+      form.elements.desc.value = '';
+      renderFeedbackList(items, '');
+      toast(`已生成并下载 问题反馈记录.xlsx（共 ${items.length} 条）`);
+    }
+  } catch (err) {
+    toast(err.message || '提交失败');
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+$('#btn-fb-download').onclick = () => {
+  if (location.protocol === 'file:') {
+    exportLocalFeedbackXlsx(loadLocalFeedback());
+  } else {
+    window.location.href = '/api/feedback/download';
   }
 };
 
