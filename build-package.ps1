@@ -17,6 +17,11 @@ foreach ($f in $files) {
   Copy-Item (Join-Path $src $f) (Join-Path $appDir $f) -Force
 }
 
+# 将更新日志放入安装包根目录（与 一键安装.bat、使用说明.txt 并列）
+if (Test-Path (Join-Path $src '更新日志.txt')) {
+  Copy-Item (Join-Path $src '更新日志.txt') (Join-Path $pkgDir '更新日志.txt') -Force
+}
+
 # 生成 卸载看板.bat
 $uninstallBat = @'
 @echo off
