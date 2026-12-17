@@ -1,4 +1,5 @@
 ﻿# 打包工作管理看板为「一键安装包.zip」
+param([string]$OutPath = '')
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 $utf8 = [Text.UTF8Encoding]::new($false)
@@ -7,7 +8,7 @@ $outRoot = Split-Path $src -Parent
 $stage = Join-Path $env:TEMP ('workboard-pkg-' + [Guid]::NewGuid().ToString('N').Substring(0, 8))
 $pkgDir = Join-Path $stage '工作管理看板-一键安装包'
 $appDir = Join-Path $pkgDir 'app'
-$zipPath = Join-Path $outRoot '工作管理看板-一键安装包.zip'
+$zipPath = if ($OutPath) { $OutPath } else { Join-Path $outRoot '工作管理看板-一键安装包.zip' }
 
 New-Item -ItemType Directory -Path $appDir -Force | Out-Null
 

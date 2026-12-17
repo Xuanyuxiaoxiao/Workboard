@@ -1,0 +1,111 @@
+name: 自动打包并发布 Release
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 从更新日志解析版本号与更新内容
+        id: meta
+        shell: pwsh
+        run: |
+          $utf8 = [System.Text.UTF8Encoding]::new($false)
+          $logPath = Join-Path $PWD '更新日志.txt'
+          $version = ''
+          $date = (Get-Date).ToString('yyyy-MM-dd')
+          $notesLines = New-Object System.Collections.Generic.List[string]
+
+          if (Test-Path $logPath) {
+            $lines = [System.IO.File]::ReadAllLines($logPath, $utf8)
+            $inSection = $false
+            foreach ($line in $lines) {
+              if ($line -match '^【(v[0-9]+(?:\.[0-9]+)*)\s*-\s*([^】]+)】') {
+                if (-not $inSection) {
+                  $version = $Matches[1].Trim()
+                  $date = $Matches[2].Trim()
+                  $inSection = $true
+                  continue
+                } else {
+                  break
+                }
+              }
+              if ($inSection -and $line.Trim() -ne '') {
+                $notesLines.Add($line)
+              }
+            }
+          }
+
+          if (-not $version) {
+            $shortSha = $env:GITHUB_SHA.Substring(0, 7)
+            $version = "v0.0-$shortSha"
+          }
+          if ($notesLines.Count -eq 0) {
+            $commitMsg = git log -1 --pretty=%s
+            $notesLines.Add("- $commitMsg")
+          }
+
+          $zipFile = "WorkBoard-Setup-$version.zip"
+          $body = @(
+            "## 工作管理看板 $version ($date)"
+            ""
+            "### 本次更新内容"
+            $notesLines
+            ""
+            '### 安装 / 升级方式'
+            '1. 下载下方附件压缩包并**完整解压**到任意目录。'
+            '2. 双击解压后的 **`一键安装.bat`** 即可自动完成安装（或无损覆盖升级，**不会丢失原有本地数据**）。'
+            '3. 无需安装 Node.js 或任何第三方软件，开箱即用。'
+          ) -join "`n"
+
+          [System.IO.File]::WriteAllText((Join-Path $PWD 'release-notes.md'), $body, $utf8)
+          "version=$version" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "date=$date" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "zip_file=$zipFile" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          Write-Host "解析版本: $version ($date), 安装包: $zipFile"
+
+      - name: 生成一键安装包
+        shell: pwsh
+        run: |
+          $zipPath = Join-Path $PWD '${{ steps.meta.outputs.zip_file }}'
+          & "$PWD\build-package.ps1" -OutPath $zipPath
+
+      - name: 创建或更新 GitHub Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $ver = '${{ steps.meta.outputs.version }}'
+          $zip = '${{ steps.meta.outputs.zip_file }}'
+          $label = "工作管理看板-一键安装包-$ver.zip"
+          $title = "工作管理看板 $ver"
+
+          $exists = $true
+          try {
+            gh release view $ver *> $null
+            if ($LASTEXITCODE -ne 0) { $exists = $false }
+          } catch {
+            $exists = $false
+          }
+
+          if ($exists) {
+            Write-Host "Release $ver 已存在，正在更新说明并覆盖安装包..."
+            gh release edit $ver --title $title --notes-file release-notes.md
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            gh release upload $ver "${zip}#${label}" --clobber
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          } else {
+            Write-Host "正在创建新 Release $ver ..."
+            gh release create $ver "${zip}#${label}" --title $title --notes-file release-notes.md --target $env:GITHUB_SHA
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
