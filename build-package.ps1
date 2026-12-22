@@ -13,7 +13,7 @@ $zipPath = if ($OutPath) { $OutPath } else { Join-Path $outRoot '工作管理看
 New-Item -ItemType Directory -Path $appDir -Force | Out-Null
 
 # 仅复制程序文件（不带个人 data.json 与 backups）
-$files = @('index.html', 'styles.css', 'app.js', 'xlsx-lite.js', 'export-png.js', 'serve.js', 'serve.ps1', '启动看板.bat')
+$files = @('index.html', 'styles.css', 'app.js', 'xlsx-lite.js', 'export-png.js', 'icon.png', 'app.ico', 'serve.js', 'serve.ps1', '启动看板.bat')
 foreach ($f in $files) {
   Copy-Item (Join-Path $src $f) (Join-Path $appDir $f) -Force
 }
@@ -44,7 +44,7 @@ set /p DELDATA=是否同时删除本地保存的看板数据 data.json 及备份
 powershell -NoProfile -ExecutionPolicy Bypass -Command "$desk=[Environment]::GetFolderPath('Desktop'); Remove-Item (Join-Path $desk '工作管理看板.lnk') -Force -ErrorAction SilentlyContinue; $sm=Join-Path ([Environment]::GetFolderPath('Programs')) '工作管理看板'; Remove-Item $sm -Recurse -Force -ErrorAction SilentlyContinue"
 
 set "APP=%~dp0"
-for %%F in (index.html styles.css app.js xlsx-lite.js export-png.js serve.js serve.ps1 启动看板.bat) do (
+for %%F in (index.html styles.css app.js xlsx-lite.js export-png.js icon.png app.ico serve.js serve.ps1 启动看板.bat) do (
   del /f /q "%APP%%%F" 2>nul
 )
 
@@ -86,7 +86,7 @@ if not exist "%SRC%\index.html" (
 
 echo [1/4] 正在复制程序文件到：%DEST%
 if not exist "%DEST%" mkdir "%DEST%"
-for %%F in (index.html styles.css app.js xlsx-lite.js export-png.js serve.js serve.ps1 启动看板.bat 卸载看板.bat) do (
+for %%F in (index.html styles.css app.js xlsx-lite.js export-png.js icon.png app.ico serve.js serve.ps1 启动看板.bat 卸载看板.bat) do (
   copy /y "%SRC%\%%F" "%DEST%\%%F" >nul
 )
 echo       完成（如已有本地数据，已自动保留，不会覆盖）
@@ -100,7 +100,7 @@ if %errorlevel%==0 (
 )
 
 echo [3/4] 正在创建桌面与开始菜单快捷方式...
-powershell -NoProfile -ExecutionPolicy Bypass -Command "$ws=New-Object -ComObject WScript.Shell; $dest=$env:LOCALAPPDATA+'\WorkBoard'; $desk=[Environment]::GetFolderPath('Desktop'); $l=$ws.CreateShortcut((Join-Path $desk '工作管理看板.lnk')); $l.TargetPath=Join-Path $dest '启动看板.bat'; $l.WorkingDirectory=$dest; $l.IconLocation='shell32.dll,21'; $l.Description='启动工作管理看板'; $l.Save(); $sm=Join-Path ([Environment]::GetFolderPath('Programs')) '工作管理看板'; New-Item -ItemType Directory -Path $sm -Force|Out-Null; $l2=$ws.CreateShortcut((Join-Path $sm '工作管理看板.lnk')); $l2.TargetPath=Join-Path $dest '启动看板.bat'; $l2.WorkingDirectory=$dest; $l2.IconLocation='shell32.dll,21'; $l2.Save(); $l3=$ws.CreateShortcut((Join-Path $sm '卸载工作管理看板.lnk')); $l3.TargetPath=Join-Path $dest '卸载看板.bat'; $l3.WorkingDirectory=$dest; $l3.IconLocation='shell32.dll,31'; $l3.Save()"
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$ws=New-Object -ComObject WScript.Shell; $dest=$env:LOCALAPPDATA+'\WorkBoard'; $ico=Join-Path $dest 'app.ico'; $desk=[Environment]::GetFolderPath('Desktop'); $l=$ws.CreateShortcut((Join-Path $desk '工作管理看板.lnk')); $l.TargetPath=Join-Path $dest '启动看板.bat'; $l.WorkingDirectory=$dest; $l.IconLocation=$ico; $l.Description='启动工作管理看板'; $l.Save(); $sm=Join-Path ([Environment]::GetFolderPath('Programs')) '工作管理看板'; New-Item -ItemType Directory -Path $sm -Force|Out-Null; $l2=$ws.CreateShortcut((Join-Path $sm '工作管理看板.lnk')); $l2.TargetPath=Join-Path $dest '启动看板.bat'; $l2.WorkingDirectory=$dest; $l2.IconLocation=$ico; $l2.Save(); $l3=$ws.CreateShortcut((Join-Path $sm '卸载工作管理看板.lnk')); $l3.TargetPath=Join-Path $dest '卸载看板.bat'; $l3.WorkingDirectory=$dest; $l3.IconLocation='shell32.dll,31'; $l3.Save()"
 echo       已在桌面创建「工作管理看板」快捷方式。
 
 echo [4/4] 安装完成！正在为您启动工作管理看板...
